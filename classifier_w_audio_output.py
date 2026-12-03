@@ -138,16 +138,9 @@ try:
                     mp_drawing_styles.get_default_hand_connections_style(),
                 )
 
-                # Keep the existing raw (x, y) feature order for model.p.
-                data_aux = []
-                x_coords = []
-                y_coords = []
-                for landmark in hand_landmarks.landmark:
-                    x = landmark.x
-                    y = landmark.y
-                    data_aux.extend((x, y))
-                    x_coords.append(x)
-                    y_coords.append(y)
+                data_aux = extract_landmarks(hand_landmarks)
+                x_coords = [landmark.x for landmark in hand_landmarks.landmark]
+                y_coords = [landmark.y for landmark in hand_landmarks.landmark]
 
                 x1 = max(0, min(width - 1, int(min(x_coords) * width) - 10))
                 y1 = max(0, min(height - 1, int(min(y_coords) * height) - 10))

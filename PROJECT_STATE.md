@@ -2,7 +2,7 @@
 
 > **Last Updated:** 2026-12-03
 > **Repo:** `Sign_Langauge_Detector` (`https://github.com/jahnavi-deshkar/Sign_Langauge_Detector.git`)
-> **Branch:** `main` (head commit `00977b6` — `Clean requirements.txt and sync PROJECT_STATE.md for Python 3.11 setup`; local branch is two commits ahead of `origin/main`)
+> **Branch:** `main` (head commit `ce33c67` — `Harden live classifier loops and make TTS worker non-blocking`; local branch is three commits ahead of `origin/main`)
 
 ---
 
@@ -21,15 +21,15 @@ Real-time sign language hand-gesture detector written in Python, derived from [H
 | :--- | :--- | :--- |
 | `Initialisation.py` | Camera sanity check | Opens `cv2.VideoCapture(0, cv2.CAP_DSHOW)` and displays `"Camera Test"` until `'q'` is pressed. |
 | `img collect.py` | Dataset capture | Captures webcam frames for `NUM_CLASSES = 10`, `SAMPLES_PER_CLASS = 150`, `PREP_TIME = 3`s into `./data/<class_id>/`. |
-| `features.py` | Landmark helper (unused) | Defines `extract_landmarks(hand_landmarks)` returning wrist-normalized `(lm.x - x0, lm.y - y0)` coordinates (42 floats). |
-| `landmarks.py` | Feature extraction | Scans `./data/<dir_>` with `Hands(static_image_mode=True, min_detection_confidence=0.5)`, extracts raw `(x, y)` coordinates (42 floats) when 1 hand is detected, and writes `data.pickle`. |
-| `train.py` | Model training | Loads `data.pickle`, performs 80/20 stratified split (`np.random.seed(42)`), fits `RandomForestClassifier(n_estimators=300, max_depth=None, random_state=42)`, prints test accuracy, and writes `model.p`. |
-| `classifier.py` | Live video inference | Uses the raw 42 `(x, y)` features expected by `model.p`; checks camera/frame reads, clamps box and label to frame bounds, exits on `q`/Esc, and releases resources in `finally`. |
-| `classifier_w_audio_output.py` | Live inference + TTS | Same guarded inference loop; shows a no-hand status and sends predictions to a latest-only TTS worker initialized on its own thread for SAPI5/COM affinity. |
+| `features.py` | Landmark feature helper | `extract_landmarks(hand_landmarks)` returns 42 wrist-relative `(lm.x - x0, lm.y - y0)` coordinates; now used by extraction and both inference scripts. |
+| `landmarks.py` | Feature extraction | Scans sorted class directories and image files with `Hands(static_image_mode=True, min_detection_confidence=0.5)`, skips unreadable/non-image files, extracts wrist-relative features for a single detected hand, and writes `data.pickle` with per-class/total counts. |
+| `train.py` | Model training | Loads `data.pickle` with a context manager, performs an 80/20 stratified split with `random_state=42`, fits `RandomForestClassifier(n_estimators=300, max_depth=None, random_state=42)`, reports accuracy/feature size, and writes `model.p`. |
+| `classifier.py` | Live video inference | Uses wrist-relative 42-value features expected by the regenerated `model.p`; checks camera/frame reads, clamps box and label to frame bounds, exits on `q`/Esc, and releases resources in `finally`. |
+| `classifier_w_audio_output.py` | Live inference + TTS | Same guarded wrist-relative inference; shows a no-hand status and sends predictions to a latest-only TTS worker initialized on its own thread for SAPI5/COM affinity. |
 | `requirements.txt` | Pinned dependencies | Pins target CPython 3.10/3.11 on Windows; retain `mediapipe==0.10.11`, `scikit-learn==1.2.0`, `opencv-contrib-python==4.7.0.72`, `numpy==1.24.2`, `pyttsx3==2.90`, `gTTS==2.3.1`, and `pywin32==306`. Removed duplicate `opencv-python`/`pypiwin32` entries and unnecessary `pickle4`. |
 | `data/` | Raw image dataset | 10 folders (`0`–`9`), **200 `.jpg` files each** (2,000 images total); ignored by `.gitignore` because it is large local data. |
-| `data.pickle` | Serialized features | `742,786` bytes; dict `{"data": [...], "labels": [...]}` with **1,919 samples × 42 features**; ignored by `.gitignore` as a generated artifact. |
-| `model.p` | Trained model artifact | `4,586,414` bytes; dict `{"model": RandomForestClassifier, "classes": ..., "feature_size": 42}`; ignored by `.gitignore` as a generated artifact. |
+| `data.pickle` | Serialized features | `742,786` bytes; dict `{"data": [...], "labels": [...]}` with **1,919 samples × 42 wrist-relative features**; ignored by `.gitignore` as a generated artifact. |
+| `model.p` | Trained model artifact | `1,789,622` bytes; dict `{"model": RandomForestClassifier, "classes": ..., "feature_size": 42}` trained on wrist-relative features; ignored by `.gitignore` as a generated artifact. |
 | `Images/` | README assets | `gif.gif`, `signs.png`. |
 | `README.md`, `LICENSE` | Project docs/license | Tracked in git; baseline files are committed. |
 | `venv/` | Local virtual environment | Gitignored; rebuilt with Python 3.11.9 and the pinned dependencies, including scikit-learn 1.2.0. |
@@ -62,19 +62,17 @@ Real-time sign language hand-gesture detector written in Python, derived from [H
 - **System Python:** `3.12.9`.
 - **Virtual Environment (`venv/`):** Rebuilt with CPython `3.11.9`; dependencies from `requirements.txt` are installed, including `scikit-learn==1.2.0`. The system Python 3.12.9 remains available for other work.
 - **Git Working Tree:**
-  - Baseline at `00977b6` was clean; `main` is two local commits ahead of `origin/main`.
-  - Current Step 2 changes modify `classifier.py`, `classifier_w_audio_output.py`, and `PROJECT_STATE.md`.
+  - Baseline at `ce33c67` was clean; `main` is three local commits ahead of `origin/main`.
+  - Current Step 3 changes modify `landmarks.py`, `train.py`, `classifier.py`, `classifier_w_audio_output.py`, and `PROJECT_STATE.md`; `features.py` was reviewed and left unchanged.
   - `.gitignore` excludes Python caches/bytecode, `venv/` and `.venv/`, the duplicate `Handy-Sign-Language-Detection-main/` folder, `data/`, `data.pickle`, `model.p`, and common test/type/lint caches.
-  - Ignore rules do not remove local files or affect paths already committed; these ignored artifacts were not committed at `00977b6`.
+  - Ignore rules do not remove local files or affect paths already committed; these ignored artifacts were not committed at `ce33c67`.
 
 ---
 
 ## 5. Known Bugs, Technical Debt & Gotchas
 
-1. **Unused `extract_landmarks` (`features.py`):**
-   - `landmarks.py`, `classifier.py`, and `classifier_w_audio_output.py` all import `extract_landmarks` from `features.py`, but none call it.
-   - All three still use raw absolute `(x, y)` coordinates (`0..1` frame-relative) instead of wrist-normalized coordinates, making inference sensitive to hand position in the camera frame.
-   - Switching to `extract_landmarks` requires regenerating `data.pickle` and retraining `model.p` so train/inference features match.
+1. **Feature scale/rotation invariance:**
+   - Features are wrist-relative but not scale- or rotation-normalized. Wrist subtraction removes translation dependence while retaining hand size/shape information; additional normalization should be evaluated as a separate model change.
 2. **Landmarks baked into saved training images (`img collect.py`):**
    - `mp_drawing.draw_landmarks(...)` mutates `frame` *before* `cv2.imwrite(img_path, frame)`, baking MediaPipe skeleton drawings into the saved `.jpg` files.
 3. **Low extraction yield on class `7` (`"i/i'm"`):**
@@ -85,8 +83,8 @@ Real-time sign language hand-gesture detector written in Python, derived from [H
 ---
 
 ## 6. Recommended Next Steps (Priority Order)
-1. **Clean up repo & git hygiene:** `.gitignore` is in place and the baseline source files are committed. Decide whether to delete the redundant duplicate directory from disk and how dataset/model artifacts should be distributed (for example, Git LFS or separate storage).
-2. **Fix local Python environment:** Complete. `venv/` uses Python 3.11.9, pinned dependencies are installed, and the webcam sanity check passed. `model.p` uses scikit-learn 1.2.0 and 42 raw features.
-3. **Fix live inference loops & TTS:** Complete in the working tree. Both scripts validate the camera and frames, clamp label boxes/text, exit on `q`/Esc, and clean up in `finally`; audio runs in a dedicated latest-only worker.
-4. **Standardize feature extraction (next step):** Decide whether to use wrist-relative features consistently in extraction and inference; if selected, regenerate `data.pickle` and retrain `model.p`. Keep raw features until that coordinated change is made.
-5. **Fix `img collect.py`:** Save the raw `frame` before calling `mp_drawing.draw_landmarks(...)` for display.
+1. **Clean up repo & git hygiene:** `.gitignore` is in place and baseline source files are committed. Decide whether to delete the redundant duplicate directory from disk and how dataset/model artifacts should be distributed (for example, Git LFS or separate storage).
+2. **Fix local Python environment:** Complete. `venv/` uses Python 3.11.9, dependencies are installed, and the webcam sanity check passed.
+3. **Fix live inference loops & TTS:** Complete in the working tree; both classifiers have camera/frame guards, safe exits, bounded overlays, cleanup, and asynchronous TTS where applicable.
+4. **Standardize wrist-relative features:** Complete in the working tree. Extraction and both classifiers use the same 42-value helper; `data.pickle` and `model.p` were regenerated. Latest observed extraction: 1,919 samples (class 7: 122/200); test accuracy: 99.48% on 384 held-out samples. Scale/rotation normalization remains a possible later experiment.
+5. **Fix `img collect.py` (next step):** Save the raw `frame` before calling `mp_drawing.draw_landmarks(...)` for display.
