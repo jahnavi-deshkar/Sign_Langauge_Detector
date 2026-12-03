@@ -2,7 +2,7 @@
 
 > **Last Updated:** 2026-12-03
 > **Repo:** `Sign_Langauge_Detector` (`https://github.com/jahnavi-deshkar/Sign_Langauge_Detector.git`)
-> **Branch:** `main` (head commit `76286a0` — `Initial commit`)
+> **Branch:** `main` (head commit `b879871` — `Initial Commit n Base Structure`; local branch is one commit ahead of `origin/main`)
 
 ---
 
@@ -26,7 +26,7 @@ Real-time sign language hand-gesture detector written in Python, derived from [H
 | `train.py` | Model training | Loads `data.pickle`, performs 80/20 stratified split (`np.random.seed(42)`), fits `RandomForestClassifier(n_estimators=300, max_depth=None, random_state=42)`, prints test accuracy, and writes `model.p`. |
 | `classifier.py` | Live video inference | Runs webcam inference (`min_detection_confidence=0.9`, `min_tracking_confidence=0.9`), draws landmarks/bbox/label in `"Handy"` window. |
 | `classifier_w_audio_output.py` | Live inference + TTS | Same loop as `classifier.py` plus `TextToAudio` (`pyttsx3`) speaking every `>= 2` seconds. |
-| `requirements.txt` | Pinned dependencies | Python 3.9 environment pins (`mediapipe==0.10.11`, `scikit-learn==1.2.0`, `opencv-python==4.7.0.68`, `opencv-contrib-python==4.7.0.72`, `numpy==1.24.2`, `pyttsx3==2.90`, `gTTS==2.3.1`, `pywin32==306`, etc.). |
+| `requirements.txt` | Pinned dependencies | Pins target CPython 3.10/3.11 on Windows; retain `mediapipe==0.10.11`, `scikit-learn==1.2.0`, `opencv-contrib-python==4.7.0.72`, `numpy==1.24.2`, `pyttsx3==2.90`, `gTTS==2.3.1`, and `pywin32==306`. Removed duplicate `opencv-python`/`pypiwin32` entries and unnecessary `pickle4`. |
 | `data/` | Raw image dataset | 10 folders (`0`–`9`), **200 `.jpg` files each** (2,000 images total); ignored by `.gitignore` because it is large local data. |
 | `data.pickle` | Serialized features | `742,786` bytes; dict `{"data": [...], "labels": [...]}` with **1,919 samples × 42 features**; ignored by `.gitignore` as a generated artifact. |
 | `model.p` | Trained model artifact | `4,586,414` bytes; dict `{"model": RandomForestClassifier, "classes": ..., "feature_size": 42}`; ignored by `.gitignore` as a generated artifact. |
@@ -60,13 +60,12 @@ Real-time sign language hand-gesture detector written in Python, derived from [H
 
 - **OS:** Windows (`C:\Users\Administrator\Desktop\GitHub\Sign_Langauge_Detector`).
 - **System Python:** `3.12.9`.
-- **Virtual Environment (`venv/`):** Broken on this machine (`venv/pyvenv.cfg` references Python `3.9.13` under `C:\Users\Advaet\...`). Needs to be recreated for the local machine before running or training scripts. Note: `mediapipe==0.10.11` / `scikit-learn==1.2.0` in `requirements.txt` were pinned for Python 3.9.
-- **Git Working Tree (after adding `.gitignore`):**
-  - Committed (`76286a0`): Only initial `LICENSE` and `README.md`.
-  - Modified (`M`): `LICENSE`, `README.md`.
-  - Untracked (`??`): Project source files, `requirements.txt`, `Images/`, `.gitignore`, and `PROJECT_STATE.md`.
+- **Virtual Environment (`venv/`):** Broken on this machine (`venv/pyvenv.cfg` references Python `3.9.13` under `C:\Users\Advaet\...`). Recreate it with CPython 3.11 x64 to retain wheel availability for the pinned MediaPipe, NumPy, SciPy, and scikit-learn versions. The installed system Python 3.12.9 remains available for other work.
+- **Git Working Tree:**
+  - Baseline at `b879871` was clean; `main` is one local commit ahead of `origin/main`.
+  - This environment-setup step modifies `requirements.txt` and `PROJECT_STATE.md`; all other tracked and untracked paths remain unchanged.
   - `.gitignore` excludes Python caches/bytecode, `venv/` and `.venv/`, the duplicate `Handy-Sign-Language-Detection-main/` folder, `data/`, `data.pickle`, `model.p`, and common test/type/lint caches.
-  - Ignore rules do not remove local files or affect paths already committed; these ignored artifacts were not committed at the recorded head.
+  - Ignore rules do not remove local files or affect paths already committed; these ignored artifacts were not committed at `b879871`.
 
 ---
 
@@ -94,7 +93,7 @@ Real-time sign language hand-gesture detector written in Python, derived from [H
 
 ## 6. Recommended Next Steps (Priority Order)
 1. **Clean up repo & git hygiene:** `.gitignore` is in place. Decide whether to delete the redundant duplicate directory from disk, decide how dataset/model artifacts should be distributed (for example, Git LFS or separate storage), and commit the intended baseline source files.
-2. **Fix local Python environment:** Recreate `venv` with an installed Python version and verify/update `requirements.txt` compatibility (especially `mediapipe`, `opencv-python`, `scikit-learn`, `pyttsx3`).
+2. **Fix local Python environment:** Install/use CPython 3.11 x64 alongside system Python 3.12.9, replace the broken local `venv`, install the cleaned pins from `requirements.txt`, verify imports, and run `Initialisation.py` to check webcam access. Keep scikit-learn at 1.2.0 when first checking whether `model.p` loads.
 3. **Fix classifier loop & TTS bugs:** Add `if not ret:` and `'q'` quit handling to `classifier.py` and `classifier_w_audio_output.py`; instantiate `TextToAudio` once outside the loop with a valid Windows/cross-platform voice (or `voice=None`) and non-blocking speech.
 4. **Standardize feature extraction:** Either wire `features.extract_landmarks` consistently across `landmarks.py`, `classifier.py`, and `classifier_w_audio_output.py` (then regenerate `data.pickle` and retrain `model.p`), or remove the dead imports.
 5. **Fix `img collect.py`:** Save the raw `frame` before calling `mp_drawing.draw_landmarks(...)` for display.
