@@ -1,7 +1,6 @@
 import pickle
 import queue
 import threading
-import time
 
 import cv2
 import mediapipe as mp
@@ -10,13 +9,19 @@ import pyttsx3
 from features import extract_landmarks
 
 
+MIN_CONFIDENCE = 0.55
+STABLE_FRAMES = 3
+HUD_HEIGHT = 112
+
+
 class TextToAudio:
-    """Speak the newest prediction on a dedicated worker thread."""
+    """Speak sign changes on a dedicated worker thread, replacing stale queued text."""
 
     def __init__(self, voice=None, rate: int = 200, volume: float = 1.0):
         self.voice = voice
         self.rate = rate
         self.volume = volume
+        self.last_spoken = None
         self._queue = queue.Queue(maxsize=1)
         self._ready = threading.Event()
         self._startup_error = None
@@ -27,11 +32,11 @@ class TextToAudio:
             self._thread.join()
             raise RuntimeError("Could not initialize text-to-speech.") from self._startup_error
 
-    def text_to_audio(self, text: str):
-        """Queue text without blocking video inference; replace stale queued text."""
+    def text_to_audio(self, text: str) -> bool:
+        """Queue speech without waiting for the video loop or retaining stale signs."""
         try:
             self._queue.put_nowait(text)
-            return
+            return True
         except queue.Full:
             pass
 
@@ -41,11 +46,12 @@ class TextToAudio:
             pass
         try:
             self._queue.put_nowait(text)
+            return True
         except queue.Full:
-            pass
+            return False
 
     def stop(self):
-        """Finish the current utterance and stop the worker cleanly."""
+        """Ask the worker to finish and exit; engine calls remain on its thread."""
         while True:
             try:
                 self._queue.get_nowait()
@@ -55,9 +61,8 @@ class TextToAudio:
         self._thread.join()
 
     def _run(self):
-        engine = None
         try:
-            # Initialize pyttsx3/SAPI5 here so all engine calls stay on this thread.
+            # Initialize SAPI5/COM here so every engine call stays on this thread.
             engine = pyttsx3.init()
             if self.voice:
                 engine.setProperty("voice", self.voice)
@@ -77,8 +82,83 @@ class TextToAudio:
                 print(f"Signer: {text}")
                 engine.say(text)
                 engine.runAndWait()
+                self.last_spoken = text
         finally:
             engine.stop()
+
+
+def draw_hud(frame, sign, confidence, last_spoken):
+    height, width, _ = frame.shape
+    overlay = frame.copy()
+    cv2.rectangle(overlay, (0, 0), (width, HUD_HEIGHT), (24, 30, 38), -1)
+    cv2.addWeighted(overlay, 0.88, frame, 0.12, 0, frame)
+
+    confidence_text = "--" if confidence is None else f"{confidence:.0%}"
+    cv2.putText(
+        frame,
+        f"Sign: {sign}",
+        (16, 30),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.7,
+        (255, 255, 255),
+        2,
+        cv2.LINE_AA,
+    )
+    cv2.putText(
+        frame,
+        f"Confidence: {confidence_text}    Last Spoken: {last_spoken}",
+        (16, 64),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.62,
+        (220, 230, 240),
+        2,
+        cv2.LINE_AA,
+    )
+    cv2.rectangle(frame, (0, height - 30), (width, height), (24, 30, 38), -1)
+    cv2.putText(
+        frame,
+        "Press 'q' or Esc to quit",
+        (16, height - 9),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.55,
+        (230, 230, 230),
+        1,
+        cv2.LINE_AA,
+    )
+
+
+def draw_sign_badge(frame, box, sign, confidence):
+    x1, y1, _, _ = box
+    height, width, _ = frame.shape
+    confidence_text = "--" if confidence is None else f"{confidence:.0%}"
+    text = f"{sign}  {confidence_text}"
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    scale = 0.65
+    thickness = 2
+    text_size, baseline = cv2.getTextSize(text, font, scale, thickness)
+    badge_width = min(width, text_size[0] + 20)
+    badge_height = text_size[1] + baseline + 12
+    badge_x = max(0, min(x1, width - badge_width))
+    badge_y = max(HUD_HEIGHT + 4, y1 - badge_height - 6)
+    badge_y = min(badge_y, max(HUD_HEIGHT + 4, height - 34 - badge_height))
+    color = (0, 135, 45) if confidence is None or confidence >= MIN_CONFIDENCE else (0, 95, 190)
+    cv2.rectangle(
+        frame,
+        (badge_x, badge_y),
+        (badge_x + badge_width, badge_y + badge_height),
+        color,
+        -1,
+    )
+    cv2.putText(
+        frame,
+        text,
+        (badge_x + 10, badge_y + text_size[1] + 5),
+        font,
+        scale,
+        (255, 255, 255),
+        thickness,
+        cv2.LINE_AA,
+    )
 
 
 print("Classifier with audio started")
@@ -87,15 +167,19 @@ with open("./model.p", "rb") as model_file:
     model_dict = pickle.load(model_file)
 model = model_dict["model"]
 
-capture = cv2.VideoCapture(0)
 mp_hands = mp.solutions.hands
 mp_drawing = mp.solutions.drawing_utils
-mp_drawing_styles = mp.solutions.drawing_styles
 hands = mp_hands.Hands(
     static_image_mode=False,
-    min_detection_confidence=0.9,
-    min_tracking_confidence=0.9,
+    max_num_hands=1,
+    min_detection_confidence=0.7,
+    min_tracking_confidence=0.7,
 )
+capture = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+if not capture.isOpened():
+    capture.release()
+    capture = cv2.VideoCapture(0)
+
 labels_dict = {
     0: "hello",
     1: "i love you",
@@ -110,11 +194,13 @@ labels_dict = {
 }
 
 speaker = None
-prev_time = time.time()
+candidate_sign = None
+candidate_frames = 0
+announced_sign = None
 
 try:
     if not capture.isOpened():
-        raise RuntimeError("Could not open the webcam.")
+        raise RuntimeError("Could not open the webcam with DirectShow or the default backend.")
 
     speaker = TextToAudio(voice=None, rate=200, volume=1.0)
 
@@ -127,59 +213,64 @@ try:
         height, width, _ = frame.shape
         frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         results = hands.process(frame_rgb)
+        sign = "No hand detected"
+        confidence = None
+        box = None
 
         if results.multi_hand_landmarks:
-            for hand_landmarks in results.multi_hand_landmarks:
-                mp_drawing.draw_landmarks(
-                    frame,
-                    hand_landmarks,
-                    mp_hands.HAND_CONNECTIONS,
-                    mp_drawing_styles.get_default_hand_landmarks_style(),
-                    mp_drawing_styles.get_default_hand_connections_style(),
-                )
-
-                data_aux = extract_landmarks(hand_landmarks)
-                x_coords = [landmark.x for landmark in hand_landmarks.landmark]
-                y_coords = [landmark.y for landmark in hand_landmarks.landmark]
-
-                x1 = max(0, min(width - 1, int(min(x_coords) * width) - 10))
-                y1 = max(0, min(height - 1, int(min(y_coords) * height) - 10))
-                x2 = max(0, min(width - 1, int(max(x_coords) * width) - 10))
-                y2 = max(0, min(height - 1, int(max(y_coords) * height) - 10))
-
-                prediction = model.predict([np.asarray(data_aux)])
-                predicted_sign = labels_dict[int(prediction[0])]
-                cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 0, 0), 2)
-
-                font = cv2.FONT_HERSHEY_SIMPLEX
-                text_size, baseline = cv2.getTextSize(predicted_sign, font, 1.3, 3)
-                text_x = max(0, min(x1, width - text_size[0]))
-                text_y = max(text_size[1], min(y1 - 10, height - baseline))
-                cv2.putText(
-                    frame,
-                    predicted_sign,
-                    (text_x, text_y),
-                    font,
-                    1.3,
-                    (0, 0, 0),
-                    3,
-                    cv2.LINE_AA,
-                )
-
-                if time.time() - prev_time >= 2:
-                    speaker.text_to_audio(predicted_sign)
-                    prev_time = time.time()
-        else:
-            cv2.putText(
+            hand_landmarks = results.multi_hand_landmarks[0]
+            mp_drawing.draw_landmarks(
                 frame,
-                "No hand detected",
-                (20, 40),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                1,
-                (0, 0, 255),
-                2,
+                hand_landmarks,
+                mp_hands.HAND_CONNECTIONS,
+                mp_drawing.DrawingSpec(color=(0, 255, 0), thickness=2, circle_radius=3),
+                mp_drawing.DrawingSpec(color=(255, 180, 0), thickness=2),
             )
 
+            features = extract_landmarks(hand_landmarks)
+            x_coords = [landmark.x for landmark in hand_landmarks.landmark]
+            y_coords = [landmark.y for landmark in hand_landmarks.landmark]
+            x1 = max(0, min(width - 1, int(min(x_coords) * width) - 10))
+            y1 = max(0, min(height - 1, int(min(y_coords) * height) - 10))
+            x2 = max(0, min(width - 1, int(max(x_coords) * width) + 10))
+            y2 = max(0, min(height - 1, int(max(y_coords) * height) + 10))
+            box = (x1, y1, x2, y2)
+
+            if hasattr(model, "predict_proba"):
+                probabilities = model.predict_proba([np.asarray(features)])[0]
+                class_index = int(np.argmax(probabilities))
+                predicted_class = int(model.classes_[class_index])
+                confidence = float(probabilities[class_index])
+            else:
+                predicted_class = int(model.predict([np.asarray(features)])[0])
+
+            sign = labels_dict[predicted_class]
+            is_confident = confidence is None or confidence >= MIN_CONFIDENCE
+            if not is_confident:
+                sign = "Uncertain"
+                candidate_sign = None
+                candidate_frames = 0
+            else:
+                if sign == candidate_sign:
+                    candidate_frames += 1
+                else:
+                    candidate_sign = sign
+                    candidate_frames = 1
+
+                if candidate_frames >= STABLE_FRAMES and sign != announced_sign:
+                    speaker.text_to_audio(sign)
+                    announced_sign = sign
+
+            cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 220, 80), 2)
+            draw_sign_badge(frame, box, sign, confidence)
+        else:
+            # A later re-entry of the same sign is treated as a new sign event.
+            candidate_sign = None
+            candidate_frames = 0
+            announced_sign = None
+
+        last_spoken = speaker.last_spoken or "None"
+        draw_hud(frame, sign, confidence, last_spoken)
         cv2.imshow("Handy", frame)
         key = cv2.waitKey(1) & 0xFF
         if key == ord("q") or key == 27:
