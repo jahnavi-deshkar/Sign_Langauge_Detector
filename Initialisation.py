@@ -1,6 +1,9 @@
+import sys
+
 import cv2
 
-cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+camera_backend = cv2.CAP_DSHOW if sys.platform == "win32" else cv2.CAP_ANY
+cap = cv2.VideoCapture(0, camera_backend)
 
 while True:
     ret, frame = cap.read()

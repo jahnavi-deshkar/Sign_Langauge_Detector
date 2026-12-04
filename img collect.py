@@ -1,3 +1,4 @@
+import sys
 import time
 from pathlib import Path
 
@@ -21,7 +22,8 @@ hands = mp_hands.Hands(
     min_detection_confidence=0.7,
     min_tracking_confidence=0.7,
 )
-cap = cv2.VideoCapture(CAMERA_INDEX, cv2.CAP_DSHOW)
+camera_backend = cv2.CAP_DSHOW if sys.platform == "win32" else cv2.CAP_ANY
+cap = cv2.VideoCapture(CAMERA_INDEX, camera_backend)
 stop_collection = False
 
 try:

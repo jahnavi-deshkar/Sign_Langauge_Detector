@@ -1,11 +1,12 @@
 import pickle
 import queue
+import subprocess
+import sys
 import threading
 
 import cv2
 import mediapipe as mp
 import numpy as np
-import pyttsx3
 from features import extract_landmarks
 
 
@@ -61,13 +62,22 @@ class TextToAudio:
         self._thread.join()
 
     def _run(self):
+        engine = None
+        mac_speech_command = None
         try:
-            # Initialize SAPI5/COM here so every engine call stays on this thread.
-            engine = pyttsx3.init()
-            if self.voice:
-                engine.setProperty("voice", self.voice)
-            engine.setProperty("rate", self.rate)
-            engine.setProperty("volume", self.volume)
+            if sys.platform == "darwin":
+                mac_speech_command = ["/usr/bin/say", "-r", str(self.rate)]
+                if self.voice:
+                    mac_speech_command.extend(["-v", self.voice])
+            else:
+                import pyttsx3
+
+                # Initialize SAPI5/COM here so every engine call stays on this thread.
+                engine = pyttsx3.init()
+                if self.voice:
+                    engine.setProperty("voice", self.voice)
+                engine.setProperty("rate", self.rate)
+                engine.setProperty("volume", self.volume)
         except Exception as error:
             self._startup_error = error
             self._ready.set()
@@ -80,11 +90,19 @@ class TextToAudio:
                 if text is None:
                     break
                 print(f"Signer: {text}")
-                engine.say(text)
-                engine.runAndWait()
+                if mac_speech_command is not None:
+                    try:
+                        subprocess.run([*mac_speech_command, text], check=True)
+                    except (OSError, subprocess.CalledProcessError) as error:
+                        print(f"Could not speak sign: {error}")
+                        continue
+                else:
+                    engine.say(text)
+                    engine.runAndWait()
                 self.last_spoken = text
         finally:
-            engine.stop()
+            if engine is not None:
+                engine.stop()
 
 
 def draw_hud(frame, sign, confidence, last_spoken):
@@ -175,8 +193,9 @@ hands = mp_hands.Hands(
     min_detection_confidence=0.7,
     min_tracking_confidence=0.7,
 )
-capture = cv2.VideoCapture(0, cv2.CAP_DSHOW)
-if not capture.isOpened():
+camera_backend = cv2.CAP_DSHOW if sys.platform == "win32" else cv2.CAP_ANY
+capture = cv2.VideoCapture(0, camera_backend)
+if sys.platform == "win32" and not capture.isOpened():
     capture.release()
     capture = cv2.VideoCapture(0)
 
@@ -200,7 +219,7 @@ announced_sign = None
 
 try:
     if not capture.isOpened():
-        raise RuntimeError("Could not open the webcam with DirectShow or the default backend.")
+        raise RuntimeError("Could not open webcam 0. Check camera permissions and availability.")
 
     speaker = TextToAudio(voice=None, rate=200, volume=1.0)
 

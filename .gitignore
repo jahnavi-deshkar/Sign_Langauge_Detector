@@ -2,9 +2,10 @@
 __pycache__/
 *.py[cod]
 
-# Local virtual environments
+# Local virtual environments and project-local uv files
 venv/
 .venv/
+/.uv/
 
 # Redundant downloaded project copy
 Handy-Sign-Language-Detection-main/

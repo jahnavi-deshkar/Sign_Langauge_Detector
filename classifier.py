@@ -1,4 +1,5 @@
 import pickle
+import sys
 
 import cv2
 import mediapipe as mp
@@ -98,8 +99,9 @@ hands = mp_hands.Hands(
     min_detection_confidence=0.7,
     min_tracking_confidence=0.7,
 )
-capture = cv2.VideoCapture(0, cv2.CAP_DSHOW)
-if not capture.isOpened():
+camera_backend = cv2.CAP_DSHOW if sys.platform == "win32" else cv2.CAP_ANY
+capture = cv2.VideoCapture(0, camera_backend)
+if sys.platform == "win32" and not capture.isOpened():
     capture.release()
     capture = cv2.VideoCapture(0)
 
@@ -118,7 +120,7 @@ labels_dict = {
 
 try:
     if not capture.isOpened():
-        raise RuntimeError("Could not open the webcam with DirectShow or the default backend.")
+        raise RuntimeError("Could not open webcam 0. Check camera permissions and availability.")
 
     while True:
         ret, frame = capture.read()
