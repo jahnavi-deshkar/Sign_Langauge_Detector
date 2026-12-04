@@ -1,6 +1,6 @@
 # Set up Sign Language Detector on a MacBook Air M5
 
-This guide uses native Apple Silicon Python 3.11. The Mac requirements keep MediaPipe at 0.10.11 for the existing Hands API and scikit-learn at 1.2.0 for compatibility with project models trained on Windows. The audio detector uses the built-in macOS speech command.
+This guide uses native Apple Silicon Python 3.11. The Mac requirements use MediaPipe 0.10.9 for the existing Hands API and scikit-learn 1.2.0 for compatibility with project models trained on Windows. The audio detector uses the built-in macOS speech command.
 
 ## 1. Open the project in Terminal
 
@@ -14,7 +14,7 @@ The output should be `arm64`. If it says `x86_64`, open a native Terminal sessio
 
 ## 2. Install local uv, Python, and dependencies
 
-Run this block from the repository root. It installs uv in `.uv/bin/`, the managed Python in `.uv/python/`, the download cache in `.uv/cache/`, and packages in `venv/`. The settings apply inside the block. The install needs no administrator access, Homebrew, global Python packages, or shell-profile edits. The package sync uses binary wheels.
+Run this block from the repository root. It installs uv in `.uv/bin/`, the managed Python in `.uv/python/`, the download cache in `.uv/cache/`, and packages in `venv/`. The settings apply inside the block. The install needs no administrator access, Homebrew, global Python packages, or shell-profile edits. uv resolves dependencies and installs binary wheels.
 
 ```sh
 (
@@ -44,22 +44,22 @@ Run this block from the repository root. It installs uv in `.uv/bin/`, the manag
     exit 1
   fi
 
-  "$uv_local" --no-config pip sync --python ./venv/bin/python \
-    --default-index https://pypi.org/simple --only-binary :all: requirements-macos.txt
+  "$uv_local" --no-config pip install --python ./venv/bin/python \
+    --default-index https://pypi.org/simple --only-binary :all: -r requirements-macos.txt
   "$uv_local" --no-config pip check --python ./venv/bin/python
 )
 ```
 
-The block can be rerun to finish a partial install or sync dependencies. For a fresh environment in an existing checkout, move `venv/` out of the repository before rerunning it. Keep `data/` and any existing model artifacts in place. Both `.uv/` and `venv/` are ignored by Git.
+The block can be rerun to finish a partial install. For a fresh environment in an existing checkout, move `venv/` out of the repository before rerunning it. Keep `data/` and any existing model artifacts in place. Both `.uv/` and `venv/` are ignored by Git.
 
-### Resume after a MediaPipe resolution error
+### Replace the earlier MediaPipe 0.10.11 build
 
-If uv installed Python and created `venv/` before reporting that `mediapipe==0.10.11` was unavailable, use the current `requirements-macos.txt`. It points directly to the [official CPython 3.11 universal2 wheel](https://pypi.org/project/mediapipe/0.10.11/#mediapipe-0.10.11-cp311-cp311-macosx_11_0_universal2.whl) and includes its published SHA-256 digest. From the repository root, run:
+If an earlier install reported a platform mismatch or missing JAX and PyTorch dependencies for MediaPipe 0.10.11, keep `.uv/` and `venv/` and update `requirements-macos.txt`. It now pins the [published MediaPipe 0.10.9 CPython 3.11 universal2 wheel](https://pypi.org/project/mediapipe/0.10.9/#files) and its SHA-256 digest. From the repository root, run:
 
 ```sh
-UV_CACHE_DIR="$PWD/.uv/cache" ./.uv/bin/uv --no-config pip sync \
+UV_CACHE_DIR="$PWD/.uv/cache" ./.uv/bin/uv --no-config pip install \
   --python ./venv/bin/python --default-index https://pypi.org/simple \
-  --only-binary :all: --refresh requirements-macos.txt &&
+  --only-binary :all: -r requirements-macos.txt &&
 ./.uv/bin/uv --no-config pip check --python ./venv/bin/python
 ```
 
@@ -70,12 +70,33 @@ See the [uv installer options](https://docs.astral.sh/uv/configuration/installer
 ## 3. Verify Python, packages, and camera access
 
 ```sh
-./venv/bin/python -c 'import platform, sys; from pathlib import Path; import cv2, mediapipe, numpy, sklearn; assert platform.machine() == "arm64"; assert sys.version_info[:2] == (3, 11); assert Path(sys.base_prefix).resolve().is_relative_to(Path(".uv/python").resolve()); assert callable(mediapipe.solutions.hands.Hands); print(platform.machine(), sys.version.split()[0], sys.base_prefix)'
+./venv/bin/python - <<'PY'
+import platform
+import sys
+from pathlib import Path
+
+import cv2
+import mediapipe
+import numpy
+import sklearn
+
+assert platform.machine() == "arm64"
+assert sys.version_info[:2] == (3, 11)
+assert Path(sys.base_prefix).resolve().is_relative_to(Path(".uv/python").resolve())
+with mediapipe.solutions.hands.Hands(static_image_mode=True, max_num_hands=1) as hands:
+    hands.process(numpy.zeros((240, 320, 3), dtype=numpy.uint8))
+print(f"Hands OK | MediaPipe {mediapipe.__version__} | {platform.machine()} | {sys.base_prefix}")
+PY
+```
+
+After the test prints `Hands OK`, compile the scripts and open the camera preview.
+
+```sh
 ./venv/bin/python -m compileall -q -l .
 ./venv/bin/python Initialisation.py
 ```
 
-The first command should print `arm64`, a Python `3.11.x` version, and a path under `.uv/python/`. The last command opens a preview without needing `model.p`. Allow camera access when prompted and press **q** in the preview to quit. If the camera fails to open, check **System Settings → Privacy & Security → Camera** for the app hosting your terminal, then close and reopen it after granting access. See [Apple's camera permissions guide](https://support.apple.com/guide/mac-help/control-access-to-the-camera-on-mac-mchlf6d108da/mac).
+The preview does not require `model.p`. Allow camera access when prompted and press **q** in the preview to quit. If the camera fails to open, check **System Settings → Privacy & Security → Camera** for the app hosting your terminal, then close and reopen it after granting access. See [Apple's camera permissions guide](https://support.apple.com/guide/mac-help/control-access-to-the-camera-on-mac-mchlf6d108da/mac).
 
 ## 4. Supply a model and run the detector
 

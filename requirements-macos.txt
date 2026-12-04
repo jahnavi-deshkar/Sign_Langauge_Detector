@@ -9,8 +9,8 @@ fonttools==4.39.2
 joblib==1.2.0
 kiwisolver==1.4.4
 matplotlib==3.7.1
-# Pin the published CPython 3.11 universal2 wheel directly for Apple Silicon.
-mediapipe @ https://files.pythonhosted.org/packages/a2/9d/2fe218b7c5206fad0c26503691f569c62089b95adfd336e523af66ff9855/mediapipe-0.10.11-cp311-cp311-macosx_11_0_universal2.whl#sha256=9ad3fa29de8c3b3aff98e806355e1b6118944d77898658115e8fd95232c3131a
+# Use the 0.10.9 universal2 build for the legacy Hands API on Apple Silicon.
+mediapipe @ https://files.pythonhosted.org/packages/a3/3a/f309c6bdebe596cc8c960542e167331cb01ef130ec38f3da46a499718889/mediapipe-0.10.9-cp311-cp311-macosx_11_0_universal2.whl#sha256=8733735f582e6e6a05bf9b15c48b03a6387a0795793a2530aa1189eecfd33780
 numpy==1.24.2
 opencv-contrib-python==4.7.0.72
 packaging==23.0
