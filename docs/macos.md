@@ -44,12 +44,26 @@ Run this block from the repository root. It installs uv in `.uv/bin/`, the manag
     exit 1
   fi
 
-  "$uv_local" --no-config pip sync --python ./venv/bin/python --only-binary :all: requirements-macos.txt
+  "$uv_local" --no-config pip sync --python ./venv/bin/python \
+    --default-index https://pypi.org/simple --only-binary :all: requirements-macos.txt
   "$uv_local" --no-config pip check --python ./venv/bin/python
 )
 ```
 
 The block can be rerun to finish a partial install or sync dependencies. For a fresh environment in an existing checkout, move `venv/` out of the repository before rerunning it. Keep `data/` and any existing model artifacts in place. Both `.uv/` and `venv/` are ignored by Git.
+
+### Resume after a MediaPipe resolution error
+
+If uv installed Python and created `venv/` before reporting that `mediapipe==0.10.11` was unavailable, use the current `requirements-macos.txt`. It points directly to the [official CPython 3.11 universal2 wheel](https://pypi.org/project/mediapipe/0.10.11/#mediapipe-0.10.11-cp311-cp311-macosx_11_0_universal2.whl) and includes its published SHA-256 digest. From the repository root, run:
+
+```sh
+UV_CACHE_DIR="$PWD/.uv/cache" ./.uv/bin/uv --no-config pip sync \
+  --python ./venv/bin/python --default-index https://pypi.org/simple \
+  --only-binary :all: --refresh requirements-macos.txt &&
+./.uv/bin/uv --no-config pip check --python ./venv/bin/python
+```
+
+The setup and retry both call `./.uv/bin/uv` directly, so an installer warning about another uv on your `PATH` can be ignored.
 
 See the [uv installer options](https://docs.astral.sh/uv/configuration/installer/) and [uv storage documentation](https://docs.astral.sh/uv/reference/storage/) for how the local paths are configured.
 
